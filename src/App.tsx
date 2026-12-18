@@ -294,7 +294,7 @@ const terms = [
   },
   {
     title: "Privacy",
-    body: "Do not submit credentials, private keys, personal data, or confidential source material unless you are authorized to do so. This interface runs locally in your browser; browser storage is used only for the interface preferences described in Settings.",
+    body: "Do not submit credentials, private keys, personal data, or confidential source material unless you are authorized to do so. When you use AI generation, your prompt is sent securely to the CART3R.JAILBREAK backend and Gemini for processing. Interface preferences are stored in this browser.",
   },
   {
     title: "Responsible development",
@@ -368,7 +368,7 @@ function App() {
         }
         if (active) { setAiReady(true); setAiError(""); }
       } catch (error) {
-        if (active) setAiError(error instanceof Error ? error.message : "AI sign-in could not start. Enable anonymous sign-ins in Supabase Auth settings.");
+        if (active) { const message = error instanceof Error ? error.message : "AI sign-in could not start."; setAiError(/anonymous.*disabled|anonymous.*not enabled/i.test(message) ? "Enable Anonymous Sign-Ins in Supabase Dashboard → Authentication → Sign In / Providers, then reopen the app." : message); }
       }
     };
     void initializeAiSession();
@@ -767,7 +767,7 @@ function App() {
             <div className="builder-icon"><selectedToolInfo.icon size={20} /></div>
             <div><div className="eyebrow">LOCAL WORKBENCH</div><h2>{selectedToolInfo.name}</h2></div>
           </div>
-          <p className="builder-description">{selectedToolInfo.description} Results are generated locally from the text you provide.</p>
+          <p className="builder-description">{selectedToolInfo.description} The selected tool processes the text you provide; AI-powered generation uses the secure Gemini backend.</p>
           <label className="field-label" htmlFor="tool-brief">INPUT <span>CODE OR PROJECT BRIEF</span></label>
           <textarea
             id="tool-brief"
@@ -914,7 +914,7 @@ function App() {
           <div className="spec-row"><span>DEVELOPER</span><strong>Command Center Interface</strong></div>
           <div className="spec-row"><span>VERSION</span><strong>1.8.4 <i className="version-dot" /> STABLE</strong></div>
           <div className="spec-row"><span>RUNTIME</span><strong>LOCAL / CLIENT-SIDE</strong></div>
-          <div className="about-note"><LockKeyhole size={15} /><span>Tools in this interface use local templates and do not send your input to a remote service.</span></div>
+          <div className="about-note"><LockKeyhole size={15} /><span>AI generation sends prompts to the secure backend and Gemini. Never include passwords, private keys, or other secrets in prompts.</span></div>
         </div>
       </section>
     </>
