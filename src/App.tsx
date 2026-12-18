@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createClient } from "@supabase/supabase-js";
 import {
   Activity,
   ArrowRight,
@@ -35,6 +36,8 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
+
+const supabase = createClient("https://iqiljbqkxpxqwwfumfzl.supabase.co", "sb_publishable_mAYLJA-xoYcYxnglndUJ_g_BPjzGfAi", { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
 
 type PageId =
   | "dashboard"
@@ -334,6 +337,9 @@ function App() {
   const [selectedLab, setSelectedLab] = useState("Python");
   const [labBrief, setLabBrief] = useState("");
   const [labOutput, setLabOutput] = useState("");
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiReady, setAiReady] = useState(false);
+  const [aiError, setAiError] = useState("");
   const [selectedTool, setSelectedTool] = useState("Code generator");
   const [toolBrief, setToolBrief] = useState("");
   const [toolOutput, setToolOutput] = useState("");
@@ -350,6 +356,24 @@ function App() {
       return defaultSettings;
     }
   });
+
+  useEffect(() => {
+    let active = true;
+    const initializeAiSession = async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session) {
+          const { error } = await supabase.auth.signInAnonymously();
+          if (error) throw error;
+        }
+        if (active) { setAiReady(true); setAiError(""); }
+      } catch (error) {
+        if (active) setAiError(error instanceof Error ? error.message : "AI sign-in could not start. Enable anonymous sign-ins in Supabase Auth settings.");
+      }
+    };
+    void initializeAiSession();
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     try {
@@ -436,9 +460,49 @@ function App() {
     setMobileNavOpen(false);
   };
 
-  const runLabStarter = () => {
-    const goal = labBrief.trim() || "A small, focused feature with clear input and output.";
-    setLabOutput(`// CART3R.JAILBREAK / ${selectedLab.toUpperCase()} STARTER\n// Goal: ${goal}\n\n${labSnippets[selectedLab]}`);
+  const runLabStarter = async () => {
+    const goal = labBrief.trim();
+    if (!goal) { setAiError("Describe what you want to build first."); return; }
+    if (goal.length > 12000) { setAiError("Keep your prompt under 12,000 characters."); return; }
+    setAiLoading(true);
+    setAiError("");
+    setLabOutput("");
+    try {
+      let { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        const signedIn = await supabase.auth.signInAnonymously();
+        if (signedIn.error) throw signedIn.error;
+        session = signedIn.data.session;
+      }
+      if (!session?.access_token) throw new Error("Could not create a secure AI session. Check Supabase anonymous sign-in settings.");
+      const { data, error } = await supabase.functions.invoke("ai-developer", { body: { prompt: goal, language: selectedLab } });
+      if (error) {
+        let detail = error.message;
+        try { const body = await error.context?.json(); if (body?.error) detail = body.error; } catch { /* keep SDK message */ }
+        throw new Error(detail);
+      }
+      if (!data?.files?.length) throw new Error(data?.error || "AI returned no project files. Please try a more specific prompt.");
+      const output = [
+        "CART3R.JAILBREAK / AI DEVELOPER",
+        `LANGUAGE: ${selectedLab}`,
+        `MODEL: ${data.model || "Gemini"}`,
+        "",
+        data.summary || "Generated project files:",
+        "",
+        ...data.files.flatMap((file: { path: string; content: string }) => [
+          `========== ${file.path} ==========`,
+          file.content,
+          ""
+        ]),
+        ...(data.runInstructions?.length ? ["RUN INSTRUCTIONS", ...data.runInstructions.map((line: string, i: number) => `${i + 1}. ${line}`)] : []),
+        ...(data.notes?.length ? ["", "NOTES", ...data.notes.map((line: string) => `- ${line}`)] : [])
+      ].join("\n");
+      setLabOutput(output);
+    } catch (error) {
+      setAiError(error instanceof Error ? error.message : "AI generation failed. Please try again.");
+    } finally {
+      setAiLoading(false);
+    }
   };
 
   const runDeveloperTool = () => {
@@ -653,23 +717,26 @@ function App() {
             <div className="builder-icon"><selectedLabInfo.icon size={20} /></div>
             <div><div className="eyebrow">STARTER GENERATOR</div><h2>{selectedLabInfo.name}</h2></div>
           </div>
-          <p className="builder-description">{selectedLabInfo.description} The result is a local starter template you can adapt to your project.</p>
+          <p className="builder-description">Describe the app, website, feature, or code you want. Gemini AI will create real project files for your selected discipline instead of a placeholder template.</p>
+          <div className="security-scope"><Sparkles size={15} /><p>{aiReady ? "AI ENGINE CONNECTED · Gemini-powered generation is ready." : "CONNECTING TO AI ENGINE · Preparing a secure session..."}</p></div>
           <label className="field-label" htmlFor="lab-brief">BUILD BRIEF <span>OPTIONAL</span></label>
           <textarea
             id="lab-brief"
             className="text-input brief-input"
             value={labBrief}
             onChange={(event) => setLabBrief(event.target.value)}
-            placeholder="What are you building? Add a little context for your starter..."
-            rows={3}
+            placeholder="Example: Build a complete Android expense tracker with login, dashboard, SQLite storage, charts, and export..."
+            rows={7}
+            maxLength={12000}
           />
+          {aiError && <div className="security-scope" role="alert"><Bug size={15} /><p>{aiError}</p></div>}
           <div className="form-actions">
-            <button className="button-primary" onClick={runLabStarter}><Sparkles size={15} /> GENERATE STARTER <ArrowRight size={15} /></button>
+            <button className="button-primary" onClick={() => void runLabStarter()} disabled={aiLoading || !aiReady}><Sparkles size={15} /> {aiLoading ? "GENERATING WITH AI..." : "GENERATE WITH AI"} <ArrowRight size={15} /></button>
             <button className="button-quiet" onClick={() => { setLabBrief(""); setLabOutput(""); }}>CLEAR</button>
           </div>
           {labOutput && (
             <div className="output-panel">
-              <div className="output-heading"><span><i className="terminal-dot" /> STARTER OUTPUT</span><button className="inline-copy" onClick={() => void copyText(labOutput)}><Copy size={13} /> COPY</button></div>
+              <div className="output-heading"><span><i className="terminal-dot" /> AI GENERATED PROJECT</span><button className="inline-copy" onClick={() => void copyText(labOutput)}><Copy size={13} /> COPY ALL</button></div>
               <pre>{labOutput}</pre>
             </div>
           )}
